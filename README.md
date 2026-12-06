@@ -66,7 +66,7 @@ target/release/crt.sh -d example.com
 | --- | --- |
 | Query several domains | `target/release/crt.sh -d example.com,example.org` |
 | Read a domain list | `target/release/crt.sh -l domains.txt` |
-| Pipe hostnames | `target/release/crt.sh -d example.com -q` |
+| Pipe hostnames | `crt.sh -d example.com --pipe \| sort -u` |
 | Query by organization through Sectigo | `target/release/crt.sh -O "Example Organization"` |
 | Export JSON with provider contributions | `target/release/crt.sh -d example.com -f json -o today.json --provider-report` |
 | Export Burp scope | `target/release/crt.sh -d example.com -f burp -o scope.json` |
@@ -77,6 +77,21 @@ comma-separated provider names. Text goes to stdout by default. JSON and
 Burp scope default to `<domain>_ct.json` and `<domain>_burp_scope.json`.
 Set `NO_COLOR=1` for plain terminal output. Agents can use the
 [crt.sh skill](skills/crt-sh/SKILL.md).
+
+## Pipe mode
+
+`--pipe` streams one deduplicated hostname per line for each target as
+providers finish. Stdout carries only hostnames. Provider errors go to
+stderr. The CLI exits cleanly if the receiving command closes the pipe.
+
+```sh
+crt.sh -d example.com --pipe | dnsx -silent
+crt.sh -l domains.txt --pipe | sort -u > hostnames.txt
+```
+
+[ProjectDiscovery dnsx](https://github.com/projectdiscovery/dnsx#dns-resolving)
+reads hostnames from stdin. Use `sort -u` when you need deduplication
+across a whole domain list.
 
 ## JSON inventories and changes
 

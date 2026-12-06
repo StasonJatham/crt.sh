@@ -42,7 +42,7 @@ enum Format {
     about = "Look up public Certificate Transparency hostnames"
 )]
 struct Args {
-    #[arg(long, num_args = 2, value_names = ["BEFORE", "AFTER"], conflicts_with_all = ["domains", "list", "organization", "output", "append", "format", "provider_report", "skip", "timeout", "quiet"], help = "Compare two saved JSON inventories offline and write JSON to stdout")]
+    #[arg(long, num_args = 2, value_names = ["BEFORE", "AFTER"], conflicts_with_all = ["domains", "list", "organization", "output", "append", "format", "provider_report", "skip", "timeout", "quiet", "pipe"], help = "Compare two saved JSON inventories offline and write JSON to stdout")]
     diff: Option<Vec<PathBuf>>,
     #[arg(
         long,
@@ -74,6 +74,12 @@ struct Args {
         help = "Stream plain text results and suppress progress messages"
     )]
     quiet: bool,
+    #[arg(
+        long,
+        conflicts_with_all = ["output", "append"],
+        help = "Stream one hostname per line to stdout for another tool"
+    )]
+    pipe: bool,
 }
 
 #[derive(Serialize)]
@@ -333,7 +339,27 @@ fn write_json(output: &mut dyn Write, scans: &[Scan], format: Format) -> Result<
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
-    let args = Args::parse();
+    let mut args = Args::parse();
+    ensure!(
+        !args.pipe || args.format == Format::Txt,
+        "--pipe requires text output"
+    );
+    args.quiet |= args.pipe;
+    let streaming_stdout = args.quiet && args.format == Format::Txt && args.output.is_none();
+    match run(args).await {
+        Err(error)
+            if streaming_stdout
+                && error
+                    .downcast_ref::<io::Error>()
+                    .is_some_and(|error| error.kind() == io::ErrorKind::BrokenPipe) =>
+        {
+            Ok(())
+        }
+        result => result,
+    }
+}
+
+async fn run(args: Args) -> Result<()> {
     if let Some(paths) = &args.diff {
         let [before, after] = paths.as_slice() else {
             anyhow::bail!("provide two JSON inventories");

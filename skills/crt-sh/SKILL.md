@@ -20,7 +20,7 @@ target/release/crt.sh -l domains.txt -f json -o inventory.json
 target/release/crt.sh --diff yesterday.json today.json > changes.json
 ```
 
-Use `-q` for line-delimited hostnames on stdout. `-d` accepts comma-separated
+Use `--pipe` for line-delimited hostnames on stdout when chaining tools. `-d` accepts comma-separated
 domains. `-O` performs organization lookup through Sectigo only.
 
 ## Interpret results
