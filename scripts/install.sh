@@ -12,7 +12,6 @@ append_once() {
 }
 
 configure_path() {
-    # Quote the installed path as a shell literal, including embedded apostrophes.
     quoted=$(printf '%s' "$destination" | sed "s/'/'\\\\''/g")
     entry="case \":\$PATH:\" in *':$quoted:'*) ;; *) export PATH='$quoted'\${PATH:+:\$PATH} ;; esac # crt.sh"
     login_shell=${SHELL:-sh}

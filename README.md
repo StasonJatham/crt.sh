@@ -104,6 +104,10 @@ crt.live documents a limit of 10 text lookups per minute per IP. Its
 historical coverage is still being backfilled. Use `-s crt.live` for batches
 that would exceed the published rate.
 
+The CLI rejects individual crt.sh rows over 8 MiB, hostname lines over
+4 KiB, and buffered JSON responses over 16 MiB. Streaming providers can
+return many rows. Memory also depends on the number of unique names kept.
+
 ## Sources and acknowledgments
 
 Thanks to the teams that publish and operate these CT indexes, and to
