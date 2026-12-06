@@ -1,6 +1,40 @@
 #!/bin/sh
 set -eu
 
+append_once() {
+    profile=$1
+    entry=$2
+    if [ -f "$profile" ] && grep -Fqx -- "$entry" "$profile"; then
+        return
+    fi
+    mkdir -p "$(dirname "$profile")"
+    printf '\n%s\n' "$entry" >> "$profile"
+}
+
+configure_path() {
+    # Quote the installed path as a shell literal, including embedded apostrophes.
+    quoted=$(printf '%s' "$destination" | sed "s/'/'\\\\''/g")
+    entry="case \":\$PATH:\" in *':$quoted:'*) ;; *) export PATH='$quoted'\${PATH:+:\$PATH} ;; esac # crt.sh"
+    login_shell=${SHELL:-sh}
+    case "${login_shell##*/}" in
+        zsh) append_once "${ZDOTDIR:-$HOME}/.zshrc" "$entry" ;;
+        bash)
+            append_once "$HOME/.bashrc" "$entry"
+            if [ -f "$HOME/.bash_profile" ]; then
+                append_once "$HOME/.bash_profile" "$entry"
+            elif [ -f "$HOME/.bash_login" ]; then
+                append_once "$HOME/.bash_login" "$entry"
+            else
+                append_once "$HOME/.profile" "$entry"
+            fi
+            ;;
+        fish)
+            "$login_shell" --no-config -c 'fish_add_path --universal -- $argv[1]; contains -- $argv[1] $fish_user_paths $PATH' "$destination"
+            ;;
+        *) append_once "$HOME/.profile" "$entry" ;;
+    esac
+}
+
 install_crt_sh() {
     if [ "$#" -ne 2 ]; then
         printf '%s\n' 'Usage: install.sh OWNER/REPO REF' >&2
@@ -19,7 +53,8 @@ install_crt_sh() {
     ref=$2
     destination=${CRT_SH_INSTALL_DIR:-"$HOME/.local/bin"}
     work=$(mktemp -d)
-    trap 'rm -r "$work"' EXIT
+    staged=
+    trap 'if [ -n "$staged" ] && [ -f "$staged" ]; then rm "$staged"; fi; rm -r "$work"' EXIT
     mkdir "$work/source"
     curl -fsSL "https://github.com/$repository/archive/$ref.tar.gz" -o "$work/source.tar.gz"
     tar -xzf "$work/source.tar.gz" -C "$work/source"
@@ -30,7 +65,11 @@ install_crt_sh() {
     fi
     cargo build --locked --release --manifest-path "$1" --target-dir "$work/target"
     mkdir -p "$destination"
-    install -m 755 "$work/target/release/crt-sh-rust" "$destination/crt.sh"
+    destination=$(cd "$destination" && pwd -P)
+    staged=$(mktemp "$destination/.crt-sh.XXXXXX")
+    install -m 755 "$work/target/release/crt-sh-rust" "$staged"
+    mv -f "$staged" "$destination/crt.sh"
+    configure_path
     printf 'Installed %s\n' "$destination/crt.sh"
 }
 

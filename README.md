@@ -29,15 +29,17 @@ place the original Go checkout at commit `a087c61` in the sibling
 
 Install Rust and Cargo from [rustup](https://rustup.rs/) first. The installers
 build the locked release from GitHub source. The commands below use the
-main branch. Set `ref` to a tag or commit SHA to pin both downloads.
+main branch. Rerun the same command to update the existing installation.
+Set `ref` to a tag or commit SHA to pin both downloads.
 
-**macOS and Linux**
+**macOS and Linux (Bash or Zsh)**
 
 ```sh
-repo=StasonJatham/crt.sh; ref=main; installer=$(curl -fsSL "https://raw.githubusercontent.com/$repo/$ref/scripts/install.sh") && sh -c "$installer" install-crt-sh "$repo" "$ref"
+repo=StasonJatham/crt.sh; ref=main; installer=$(curl -fsSL "https://raw.githubusercontent.com/$repo/$ref/scripts/install.sh") && sh -c "$installer" install-crt-sh "$repo" "$ref" && crt_bin=$(cd "${CRT_SH_INSTALL_DIR:-$HOME/.local/bin}" && pwd -P) && { case ":$PATH:" in *":$crt_bin:"*) ;; *) export PATH="$crt_bin${PATH:+:$PATH}" ;; esac; hash -r; }
 ```
 
-Run `"$HOME/.local/bin/crt.sh" -d example.com`.
+Run `crt.sh -d example.com`. The installer also configures your login
+shell so future terminals find the command.
 
 **Windows PowerShell**
 
@@ -45,11 +47,11 @@ Run `"$HOME/.local/bin/crt.sh" -d example.com`.
 $repo='StasonJatham/crt.sh'; $ref='main'; & ([scriptblock]::Create((irm "https://raw.githubusercontent.com/$repo/$ref/scripts/install.ps1" -ErrorAction Stop))) -Repository $repo -Ref $ref
 ```
 
-Run `& "$env:LOCALAPPDATA\Programs\crt.sh\crt.sh.exe" -d example.com`.
+Run `crt.sh -d example.com` in PowerShell, or `crt.sh.exe -d example.com`
+in Command Prompt. The installer updates your user PATH and adds the
+`crt.sh` alias to your PowerShell profile.
 
 Set `CRT_SH_INSTALL_DIR` before installing to use a different directory.
-If that directory is on your `PATH`, run `crt.sh` on macOS and Linux or
-`crt.sh.exe` on Windows.
 
 ## Build and run
 

@@ -8,6 +8,17 @@ if (-not (Get-Command cargo -CommandType Application -ErrorAction SilentlyContin
     throw 'Install Rust and Cargo from https://rustup.rs/ first.'
 }
 
+function Add-InstallPath([string]$PathValue, [string]$Directory) {
+    $separators = [char[]]@('\', '/')
+    foreach ($entry in ($PathValue -split ';')) {
+        if ([Environment]::ExpandEnvironmentVariables($entry.Trim('"')).TrimEnd($separators) -eq $Directory.TrimEnd($separators)) {
+            return $PathValue
+        }
+    }
+    if ($PathValue) { return "$Directory;$PathValue" }
+    return $Directory
+}
+
 $destination = if ($env:CRT_SH_INSTALL_DIR) {
     $env:CRT_SH_INSTALL_DIR
 } else {
@@ -34,8 +45,25 @@ try {
     }
 
     New-Item -ItemType Directory -Force -Path $destination | Out-Null
+    $destination = (Resolve-Path -LiteralPath $destination).Path
     $executable = Join-Path $destination 'crt.sh.exe'
     Copy-Item -LiteralPath (Join-Path $target 'release\crt-sh-rust.exe') -Destination $executable -Force
+
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $updatedPath = Add-InstallPath $userPath $destination
+    if ($updatedPath -ne $userPath) {
+        [Environment]::SetEnvironmentVariable('Path', $updatedPath, 'User')
+    }
+    $env:Path = Add-InstallPath $env:Path $destination
+
+    $aliasLine = 'Set-Alias -Name crt.sh -Value crt.sh.exe -Scope Global # crt.sh installer'
+    $profilePath = $PROFILE.CurrentUserAllHosts
+    if (-not (Test-Path -LiteralPath $profilePath) -or
+        -not ((Get-Content -LiteralPath $profilePath) -contains $aliasLine)) {
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $profilePath) | Out-Null
+        Add-Content -LiteralPath $profilePath -Value ("{0}{1}" -f [Environment]::NewLine, $aliasLine)
+    }
+    Set-Alias -Name crt.sh -Value crt.sh.exe -Scope Global
     Write-Output "Installed $executable"
 } finally {
     Remove-Item -LiteralPath $work -Recurse -Force
