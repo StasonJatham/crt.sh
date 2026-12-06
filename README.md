@@ -9,6 +9,22 @@ and compare saved inventories offline. No API key is required.
 The live capture shows all five providers. The terminal summarizes unavailable
 providers in amber. JSON keeps the full diagnostic.
 
+## Benchmark versus the original Go crt.sh
+
+Apple M4, median of three fresh processes with 20 iterations each. Both
+versions process a file of 100,000 synthetic certificate rows containing
+1,000 unique hostnames. The network is excluded.
+
+| Metric | Original Go | Rust | Improvement |
+| --- | ---: | ---: | ---: |
+| Response processing per operation | 67.10 ms | 33.70 ms | **2.0× faster** |
+| Peak resident memory | 102.55 MiB | 6.06 MiB | **16.9× lower** |
+
+The Rust decoder reads certificate rows incrementally and retains unique
+names. Live lookup duration depends on provider response times. To reproduce,
+place the original Go checkout at commit `a087c61` in the sibling
+`crt-sh-go` directory and run `./benchmark.sh` with Go, Cargo, and Python 3.
+
 ## Quickstart
 
 Install Rust and Cargo from [rustup](https://rustup.rs/) first. The installers
@@ -72,22 +88,6 @@ targets and lists targets present in only one file separately. Changes are
 unconfirmed when the provider sets differ. A failed provider in the earlier
 snapshot makes additions unconfirmed, and a failure in the later snapshot
 makes removals unconfirmed.
-
-## Benchmark versus Go
-
-Apple M4, median of three fresh processes with 20 iterations each. Both
-versions process a file of 100,000 synthetic certificate rows containing
-1,000 unique hostnames. The network is excluded.
-
-| Metric | Original Go | Rust | Improvement |
-| --- | ---: | ---: | ---: |
-| Response processing per operation | 67.10 ms | 33.70 ms | **2.0× faster** |
-| Peak resident memory | 102.55 MiB | 6.06 MiB | **16.9× lower** |
-
-The Rust decoder reads certificate rows incrementally and retains unique
-names. Live lookup duration depends on provider response times. To reproduce,
-place the original Go checkout at commit `a087c61` in the sibling
-`crt-sh-go` directory and run `./benchmark.sh` with Go, Cargo, and Python 3.
 
 ## Provider availability
 
