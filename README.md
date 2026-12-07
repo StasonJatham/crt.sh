@@ -30,7 +30,7 @@ installer to update an existing installation.
 **macOS and Linux**
 
 ```sh
-installer=$(curl -fsSL https://raw.githubusercontent.com/StasonJatham/crt.sh/main/scripts/install.sh) && eval "$installer"
+installer=$(curl -fsSL https://raw.githubusercontent.com/StasonJatham/crt.sh/refs/heads/main/scripts/install.sh) && eval "$installer"
 ```
 
 Run `crt.sh -d example.com` in the same Bash or Zsh terminal. The
