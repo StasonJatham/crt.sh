@@ -30,11 +30,17 @@ installer to update an existing installation.
 **macOS and Linux**
 
 ```sh
-installer=$(curl -fsSL https://raw.githubusercontent.com/StasonJatham/crt.sh/main/scripts/install.sh) && sh -c "$installer"
+installer=$(curl -fsSL https://raw.githubusercontent.com/StasonJatham/crt.sh/main/scripts/install.sh) &&
+  sh -c "$installer" &&
+  crt_bin=$(cd "${CRT_SH_INSTALL_DIR:-$HOME/.local/bin}" && pwd -P) &&
+  case ":${PATH:-}:" in
+    *":$crt_bin:"*) ;;
+    *) export PATH="$crt_bin${PATH:+:$PATH}" ;;
+  esac
 ```
 
-Open a new terminal so your shell picks up the PATH update, then run
-`crt.sh -d example.com`.
+Run `crt.sh -d example.com` in the same Bash or Zsh terminal. The
+installer also configures PATH for future terminals.
 
 **Windows PowerShell**
 
@@ -68,7 +74,8 @@ target/release/crt.sh -d example.com
 | Export Burp scope | `target/release/crt.sh -d example.com -f burp -o scope.json` |
 | Compare saved inventories | `target/release/crt.sh --diff yesterday.json today.json > changes.json` |
 
-Use `-t` to set the per-request timeout in seconds and `-s` to skip
+Use `-t` to set the per-request timeout in seconds. Shodan CTL waits at most
+20 seconds and honors any shorter `-t` value. Use `-s` to skip
 comma-separated provider names. Text goes to stdout by default. JSON and
 Burp scope default to `<domain>_ct.json` and `<domain>_burp_scope.json`.
 Set `NO_COLOR=1` for plain terminal output. Agents can use the
@@ -105,11 +112,11 @@ makes removals unconfirmed.
 ## Provider availability
 
 The CLI keeps results from providers that answered successfully and exits
-nonzero if every selected provider fails. In the latest investigation,
-Sectigo requests timed out even through curl. Shodan CTL returned a cached
-HTTP 200 with a zero-byte body for `example.com`. The client reports that
-explicitly and accepts a valid empty JSON array as a successful empty
-result. It also distinguishes Sectigo HTML responses from certificate JSON.
+nonzero if every selected provider fails. Shodan CTL can time out or return
+HTTP 200 with an empty body. Both are provider errors. A valid JSON array
+such as `[]` can still represent a successful empty result. Pass
+`-s shodan-ctl` to skip this source entirely. The CLI also distinguishes
+Sectigo HTML responses from certificate JSON.
 
 crt.live documents a limit of 10 text lookups per minute per IP. Its
 historical coverage is still being backfilled. Use `-s crt.live` for batches

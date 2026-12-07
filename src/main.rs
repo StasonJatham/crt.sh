@@ -163,6 +163,7 @@ async fn scan(
     target: String,
     org: bool,
     output: &mut dyn Write,
+    timeout: Duration,
 ) -> Result<Scan> {
     let started = timestamp()?;
     let color = args.format == Format::Txt
@@ -182,7 +183,7 @@ async fn scan(
         let target = &target;
         jobs.push(async move {
             let start = Instant::now();
-            let result = source.fetch(client, target, org).await;
+            let result = source.fetch(client, target, org, timeout).await;
             (source.name(), result, start.elapsed().as_millis())
         });
     }
@@ -369,13 +370,10 @@ async fn run(args: Args) -> Result<()> {
         return snapshot_diff::write(before, after, &mut io::stdout().lock());
     }
     let targets = targets(&args)?;
+    let timeout = Duration::from_secs(if args.timeout == 0 { 30 } else { args.timeout });
     let client = Client::builder()
         .user_agent(concat!("crt.sh/", env!("CARGO_PKG_VERSION")))
-        .timeout(Duration::from_secs(if args.timeout == 0 {
-            30
-        } else {
-            args.timeout
-        }))
+        .timeout(timeout)
         .build()?;
     let path = args.output.clone().or_else(|| {
         let suffix = match args.format {
@@ -421,6 +419,7 @@ async fn run(args: Args) -> Result<()> {
             target,
             args.organization.is_some(),
             &mut output,
+            timeout,
         )
         .await?;
         succeeded |= result.sources.values().any(|stats| stats.error.is_none());

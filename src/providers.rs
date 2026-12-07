@@ -2,7 +2,7 @@ use anyhow::{Context, Result, ensure};
 use reqwest::{Client, RequestBuilder, Url};
 use serde::{Deserialize, Deserializer, de::Error};
 use serde_json::value::RawValue;
-use std::{borrow::Cow, collections::HashSet};
+use std::{borrow::Cow, collections::HashSet, time::Duration};
 
 const MAX_CRT_ROW_BYTES: usize = 8 * 1024 * 1024;
 const MAX_JSON_BODY_BYTES: usize = 16 * 1024 * 1024;
@@ -43,11 +43,20 @@ impl Source {
             .ok_or_else(|| format!("unknown source: {value}"))
     }
 
+    fn request_timeout(self, timeout: Duration) -> Duration {
+        if self == Self::ShodanCtl {
+            timeout.min(Duration::from_secs(20))
+        } else {
+            timeout
+        }
+    }
+
     pub(super) async fn fetch(
         self,
         client: &Client,
         target: &str,
         org: bool,
+        timeout: Duration,
     ) -> Result<HashSet<String>> {
         let domain = (!org).then_some(target);
         let mut names = HashSet::new();
@@ -125,7 +134,15 @@ impl Source {
             }
             Self::ShodanCtl => {
                 let url = format!("https://ctl.shodan.io/api/v1/domain/{target}/hostnames");
-                let body = read_json_body(client.get(url)).await?;
+                let timeout = self.request_timeout(timeout);
+                let body = read_json_body(client.get(url).timeout(timeout))
+                    .await
+                    .with_context(|| {
+                        format!(
+                            "Shodan CTL request failed ({} ms timeout)",
+                            timeout.as_millis()
+                        )
+                    })?;
                 for raw in shodan_names(&body)? {
                     insert_name(&mut names, &raw, domain);
                 }
@@ -406,6 +423,20 @@ fn shodan_names(body: &[u8]) -> Result<Vec<String>> {
 mod tests {
     use super::*;
     use std::{fs, time::Instant};
+
+    #[test]
+    fn shodan_timeout_caps_long_requests_and_respects_shorter_limits() {
+        let timeout = Duration::from_secs(30);
+        assert_eq!(
+            Source::ShodanCtl.request_timeout(timeout),
+            Duration::from_secs(20)
+        );
+        assert_eq!(
+            Source::ShodanCtl.request_timeout(Duration::from_secs(5)),
+            Duration::from_secs(5)
+        );
+        assert_eq!(Source::CrtSh.request_timeout(timeout), timeout);
+    }
 
     #[test]
     #[ignore = "run with ./benchmark.sh"]
