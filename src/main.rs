@@ -101,8 +101,10 @@ struct Scan {
     subdomains: Vec<String>,
 }
 
-fn timestamp() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+fn timestamp() -> Result<String> {
+    Ok(time::OffsetDateTime::now_utc()
+        .replace_nanosecond(0)?
+        .format(&time::format_description::well_known::Rfc3339)?)
 }
 
 fn paint(text: &str, style: &str) -> String {
@@ -162,7 +164,7 @@ async fn scan(
     org: bool,
     output: &mut dyn Write,
 ) -> Result<Scan> {
-    let started = timestamp();
+    let started = timestamp()?;
     let color = args.format == Format::Txt
         && !args.quiet
         && args.output.is_none()
@@ -327,7 +329,7 @@ fn write_json(output: &mut dyn Write, scans: &[Scan], format: Format) -> Result<
             results: &'a [Scan],
         }
         let summary = Summary {
-            timestamp: timestamp(),
+            timestamp: timestamp()?,
             total: scans.iter().map(|scan| scan.total).sum(),
             results: scans,
         };

@@ -5,13 +5,18 @@ rust_dir="$PWD"
 go_dir="$(cd ../crt-sh-go && pwd)"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
+export CRT_BENCH_ROWS="${CRT_BENCH_ROWS:-100000}"
+export CRT_BENCH_ROUNDS="${CRT_BENCH_ROUNDS:-20}"
 export CRT_BENCH_FIXTURE="$scratch/certificates.json"
 python3 - "$scratch" "$go_dir" <<'PY'
 import json
+import os
 import pathlib
 import sys
 
 scratch, go_dir = map(pathlib.Path, sys.argv[1:])
+rows = int(os.environ["CRT_BENCH_ROWS"])
+assert rows >= 1000, "CRT_BENCH_ROWS must be at least 1000"
 with (scratch / "certificates.json").open("w") as fixture:
     json.dump([
         {
@@ -22,7 +27,7 @@ with (scratch / "certificates.json").open("w") as fixture:
             "id": i,
             "entry_timestamp": "2026-01-01T10:00:00",
         }
-        for i in range(100_000)
+        for i in range(rows)
     ], fixture, separators=(",", ":"))
 (scratch / "overlay.json").write_text(json.dumps({
     "Replace": {str(go_dir / "port_benchmark_test.go"): str(scratch / "bench_test.go")}
@@ -66,11 +71,18 @@ for line in sys.stdin:
         print(artifact["executable"])
 ')"
 if [[ "$(uname -s)" == Darwin ]]; then
-    time_peak() { /usr/bin/time -l "$@" 2> "$scratch/time" || { cat "$scratch/time" >&2; return 1; }; awk '/maximum resident set size/ {printf "Peak RSS: %.2f MiB\n", $1 / 1048576}' "$scratch/time"; }
+    time_peak() { /usr/bin/time -l "$@" 2> "$scratch/time" || { cat "$scratch/time" >&2; return 1; }; awk '/ real .* user .* sys/ {print} /page faults|block input operations/ {print} /maximum resident set size/ {printf "Peak RSS: %.2f MiB\n", $1 / 1048576}' "$scratch/time"; }
 else
     time_peak() { /usr/bin/time -f 'Peak RSS: %M KiB' "$@"; }
 fi
+if [[ "${CRT_BENCH_PROFILE:-0}" == 1 ]]; then
+    CRT_BENCH_ROUNDS=250 "$rust_test" benchmark_crt_names --ignored --nocapture &
+    profile_pid=$!
+    sample "$profile_pid" 3 1 -file "${CRT_BENCH_PROFILE_FILE:-/tmp/crt-sh-profile.txt}"
+    wait "$profile_pid"
+    exit
+fi
 for run in 1 2 3; do
-    time_peak "$scratch/go.test" -test.run '^$' -test.bench '^BenchmarkCrtNames$' -test.benchtime=20x
+    time_peak "$scratch/go.test" -test.run '^$' -test.bench '^BenchmarkCrtNames$' -test.benchtime="${CRT_BENCH_ROUNDS}x"
     time_peak "$rust_test" benchmark_crt_names --ignored --nocapture
 done

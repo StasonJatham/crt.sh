@@ -35,8 +35,8 @@ configure_path() {
 }
 
 install_crt_sh() {
-    if [ "$#" -ne 2 ]; then
-        printf '%s\n' 'Usage: install.sh OWNER/REPO REF' >&2
+    if [ "$#" -gt 2 ]; then
+        printf '%s\n' 'Usage: install.sh [OWNER/REPO [REF]]' >&2
         return 2
     fi
     case "$(uname -s)" in
@@ -48,25 +48,32 @@ install_crt_sh() {
         return 1
     fi
 
-    repository=$1
-    ref=$2
+    repository=${1:-StasonJatham/crt.sh}
+    ref=${2:-main}
     destination=${CRT_SH_INSTALL_DIR:-"$HOME/.local/bin"}
     work=$(mktemp -d)
     staged=
     trap 'if [ -n "$staged" ] && [ -f "$staged" ]; then rm "$staged"; fi; rm -r "$work"' EXIT
-    mkdir "$work/source"
-    curl -fsSL "https://github.com/$repository/archive/$ref.tar.gz" -o "$work/source.tar.gz"
-    tar -xzf "$work/source.tar.gz" -C "$work/source"
-    set -- "$work"/source/*/Cargo.toml
-    if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
-        printf '%s\n' 'The GitHub archive did not contain a single Rust project.' >&2
-        return 1
+    if [ -n "${CRT_SH_SOURCE_DIR:-}" ]; then
+        manifest="$CRT_SH_SOURCE_DIR/Cargo.toml"
+        target="${CARGO_TARGET_DIR:-$CRT_SH_SOURCE_DIR/target}"
+    else
+        mkdir "$work/source"
+        curl -fsSL "https://github.com/$repository/archive/$ref.tar.gz" -o "$work/source.tar.gz"
+        tar -xzf "$work/source.tar.gz" -C "$work/source"
+        set -- "$work"/source/*/Cargo.toml
+        if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+            printf '%s\n' 'The GitHub archive did not contain a single Rust project.' >&2
+            return 1
+        fi
+        manifest=$1
+        target="$work/target"
     fi
-    cargo build --locked --release --manifest-path "$1" --target-dir "$work/target"
+    cargo build --locked --release --manifest-path "$manifest" --target-dir "$target"
     mkdir -p "$destination"
     destination=$(cd "$destination" && pwd -P)
     staged=$(mktemp "$destination/.crt-sh.XXXXXX")
-    install -m 755 "$work/target/release/crt-sh-rust" "$staged"
+    install -m 755 "$target/release/crt-sh-rust" "$staged"
     mv -f "$staged" "$destination/crt.sh"
     configure_path
     printf 'Installed %s\n' "$destination/crt.sh"

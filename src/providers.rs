@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use reqwest::{Client, RequestBuilder, Url};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, de::Error};
+use serde_json::value::RawValue;
 use std::{borrow::Cow, collections::HashSet};
 
 const MAX_CRT_ROW_BYTES: usize = 8 * 1024 * 1024;
@@ -80,6 +81,7 @@ impl Source {
                     ("expand", "dns_names"),
                 ]);
                 let mut cursor = String::new();
+                let mut seen_cursors = HashSet::new();
                 loop {
                     let mut page = url.clone();
                     if !cursor.is_empty() {
@@ -90,7 +92,7 @@ impl Source {
                         serde_json::from_slice(&data).context("invalid Cert Spotter page")?;
                     let Some(last) = rows.last() else { break };
                     ensure!(
-                        !last.id.is_empty() && last.id != cursor,
+                        !last.id.is_empty() && seen_cursors.insert(last.id.clone()),
                         "pagination cursor did not advance"
                     );
                     cursor.clone_from(&last.id);
@@ -188,10 +190,41 @@ fn consume_text_chunk(
 
 #[derive(Deserialize)]
 struct CrtRow<'a> {
-    #[serde(default, borrow)]
-    name_value: Cow<'a, str>,
-    #[serde(default, borrow)]
-    common_name: Cow<'a, str>,
+    #[serde(default, borrow, deserialize_with = "crt_string")]
+    name_value: Option<&'a RawValue>,
+    #[serde(default, borrow, deserialize_with = "crt_string")]
+    common_name: Option<&'a RawValue>,
+}
+
+fn crt_string<'de, D: Deserializer<'de>>(parser: D) -> Result<Option<&'de RawValue>, D::Error> {
+    let raw = <&RawValue>::deserialize(parser)?;
+    if !raw.get().starts_with('"') {
+        return Err(D::Error::custom("expected a certificate hostname string"));
+    }
+    Ok(Some(raw))
+}
+
+fn insert_row_names(
+    names: &mut HashSet<String>,
+    field: &RawValue,
+    domain: Option<&str>,
+) -> Result<()> {
+    let json = field.get();
+    let text = &json[1..json.len() - 1];
+    if text
+        .split('\\')
+        .skip(1)
+        .all(|escape| escape.starts_with('n'))
+    {
+        for name in text.split("\\n") {
+            insert_name(names, name, domain);
+        }
+    } else {
+        for name in serde_json::from_str::<String>(json)?.lines() {
+            insert_name(names, name, domain);
+        }
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -333,12 +366,11 @@ impl<'a> CrtNames<'a> {
                         }
                         None => anyhow::bail!("expected a crt.sh certificate row"),
                     };
-                    for raw in row_data
-                        .name_value
-                        .lines()
-                        .chain(row_data.common_name.lines())
+                    for field in [row_data.name_value, row_data.common_name]
+                        .into_iter()
+                        .flatten()
                     {
-                        insert_name(&mut self.names, raw, self.domain);
+                        insert_row_names(&mut self.names, field, self.domain)?;
                     }
                     self.state = JsonArrayState::Delimiter;
                     data = &data[row.byte_offset()..];
@@ -380,8 +412,14 @@ mod tests {
     fn benchmark_crt_names() {
         use std::io::Read;
         let path = std::env::var_os("CRT_BENCH_FIXTURE").unwrap();
-        let start = Instant::now();
-        for _ in 0..20 {
+        let rounds = std::env::var("CRT_BENCH_ROUNDS")
+            .ok()
+            .and_then(|value| value.parse::<usize>().ok())
+            .filter(|&value| value > 0)
+            .unwrap_or(20);
+        let mut timings = Vec::with_capacity(rounds);
+        for _ in 0..rounds {
+            let start = Instant::now();
             let mut file = fs::File::open(&path).unwrap();
             let mut chunk = [0; 16 * 1024];
             let mut decoder = CrtNames::new(Some("example.com"));
@@ -395,8 +433,51 @@ mod tests {
             let names = decoder.finish().unwrap();
             assert_eq!(names.len(), 1000);
             std::hint::black_box(names);
+            timings.push(start.elapsed().as_secs_f64() * 1000.0);
         }
-        println!("Rust: {:.3} ms/op", start.elapsed().as_secs_f64() * 50.0);
+        timings.sort_unstable_by(f64::total_cmp);
+        let mean = timings.iter().sum::<f64>() / rounds as f64;
+        let percentile = |p: usize| timings[(p * rounds).div_ceil(100) - 1];
+        println!(
+            "Rust: {mean:.3} ms/op, p50 {:.3}, p95 {:.3}, p99 {:.3}",
+            percentile(50),
+            percentile(95),
+            percentile(99)
+        );
+    }
+
+    #[test]
+    fn crt_rows_handle_json_escapes_and_reject_non_strings() {
+        let cases: &[(&[u8], bool)] = &[
+            (
+                br#"[{"name_value":"ONE.example.com\u000atwo.example.com\r\nthree.example.com"}]"#,
+                true,
+            ),
+            (br#"[{"name_value":"three\.example.com"}]"#, false),
+            (br#"[{"name_value":null}]"#, false),
+            (br#"[{"name_value":"\uD800.example.com"}]"#, false),
+        ];
+        for (json, valid) in cases {
+            for size in [1, 23, json.len()] {
+                let mut decoder = CrtNames::new(Some("example.com"));
+                let result = json
+                    .chunks(size)
+                    .try_for_each(|chunk| decoder.push(chunk))
+                    .and_then(|_| decoder.finish());
+                if *valid {
+                    assert_eq!(
+                        result.unwrap(),
+                        HashSet::from([
+                            "one.example.com".into(),
+                            "two.example.com".into(),
+                            "three.example.com".into()
+                        ])
+                    );
+                } else {
+                    assert!(result.is_err());
+                }
+            }
+        }
     }
 
     #[test]

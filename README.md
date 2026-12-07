@@ -11,47 +11,43 @@ providers in amber. JSON keeps the full diagnostic.
 
 ## Benchmark versus the original Go crt.sh
 
-Apple M4, median of three fresh processes with 20 iterations each. Both
-versions process a file of 100,000 synthetic certificate rows containing
-1,000 unique hostnames. The network is excluded.
+Median of three release runs on Apple M4. Both versions processed the same
+100,000 certificate rows and returned 1,000 unique hostnames.
 
 | Metric | Original Go | Rust | Improvement |
 | --- | ---: | ---: | ---: |
-| Response processing per operation | 67.10 ms | 33.70 ms | **2.0× faster** |
-| Peak resident memory | 102.55 MiB | 6.06 MiB | **16.9× lower** |
+| Response processing per operation | 70.17 ms | 28.00 ms | **2.5× faster** |
+| Peak resident memory | 102.69 MiB | 6.08 MiB | **16.9× lower** |
 
-The Rust decoder reads certificate rows incrementally and retains unique
-names. Live lookup duration depends on provider response times. To reproduce,
-place the original Go checkout at commit `a087c61` in the sibling
-`crt-sh-go` directory and run `./benchmark.sh` with Go, Cargo, and Python 3.
+See [PERFORMANCE.md](PERFORMANCE.md) for before-and-after results and
+reproduction instructions. Live lookup time depends on provider response times.
 
 ## Quickstart
 
-Install Rust and Cargo from [rustup](https://rustup.rs/) first. The installers
-build the locked release from GitHub source. The commands below use the
-main branch. Rerun the same command to update the existing installation.
-Set `ref` to a tag or commit SHA to pin both downloads.
+Install Rust and Cargo with [rustup](https://rustup.rs/). Rerun the same
+installer to update an existing installation.
 
-**macOS and Linux (Bash or Zsh)**
+**macOS and Linux**
 
 ```sh
-repo=StasonJatham/crt.sh; ref=main; installer=$(curl -fsSL "https://raw.githubusercontent.com/$repo/$ref/scripts/install.sh") && sh -c "$installer" install-crt-sh "$repo" "$ref" && crt_bin=$(cd "${CRT_SH_INSTALL_DIR:-$HOME/.local/bin}" && pwd -P) && { case ":$PATH:" in *":$crt_bin:"*) ;; *) export PATH="$crt_bin${PATH:+:$PATH}" ;; esac; hash -r; }
+installer=$(curl -fsSL https://raw.githubusercontent.com/StasonJatham/crt.sh/main/scripts/install.sh) && sh -c "$installer"
 ```
 
-Run `crt.sh -d example.com`. The installer also configures your login
-shell so future terminals find the command.
+Open a new terminal so your shell picks up the PATH update, then run
+`crt.sh -d example.com`.
 
 **Windows PowerShell**
 
 ```powershell
-$repo='StasonJatham/crt.sh'; $ref='main'; & ([scriptblock]::Create((irm "https://raw.githubusercontent.com/$repo/$ref/scripts/install.ps1" -ErrorAction Stop))) -Repository $repo -Ref $ref
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/StasonJatham/crt.sh/main/scripts/install.ps1 -ErrorAction Stop)))
 ```
 
 Run `crt.sh -d example.com` in PowerShell, or `crt.sh.exe -d example.com`
-in Command Prompt. The installer updates your user PATH and adds the
-`crt.sh` alias to your PowerShell profile.
+in a new Command Prompt. The installer configures the user PATH and
+PowerShell alias.
 
-Set `CRT_SH_INSTALL_DIR` before installing to use a different directory.
+Use `CRT_SH_INSTALL_DIR` to change the destination. To try the installer from
+a local checkout on macOS or Linux, run `CRT_SH_SOURCE_DIR="$PWD" sh scripts/install.sh`.
 
 ## Build and run
 

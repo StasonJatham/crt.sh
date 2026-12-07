@@ -1,6 +1,6 @@
 param(
-    [Parameter(Mandatory = $true)][string]$Repository,
-    [Parameter(Mandatory = $true)][string]$Ref
+    [string]$Repository = 'StasonJatham/crt.sh',
+    [string]$Ref = 'main'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,19 +27,25 @@ $destination = if ($env:CRT_SH_INSTALL_DIR) {
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ("crt-sh-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
-    $archive = Join-Path $work 'source.zip'
-    $source = Join-Path $work 'source'
-    $target = Join-Path $work 'target'
-    Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$Repository/archive/$Ref.zip" -OutFile $archive
-    Expand-Archive -LiteralPath $archive -DestinationPath $source
-    $manifests = @(Get-ChildItem -LiteralPath $source -Directory | ForEach-Object {
-        Get-Item -LiteralPath (Join-Path $_.FullName 'Cargo.toml') -ErrorAction SilentlyContinue
-    })
-    if ($manifests.Count -ne 1) {
-        throw 'The GitHub archive did not contain a single Rust project.'
-    }
+    if ($env:CRT_SH_SOURCE_DIR) {
+        $manifest = Join-Path $env:CRT_SH_SOURCE_DIR 'Cargo.toml'
+        $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $env:CRT_SH_SOURCE_DIR 'target' }
+    } else {
+        $archive = Join-Path $work 'source.zip'
+        $source = Join-Path $work 'source'
+        $target = Join-Path $work 'target'
+        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$Repository/archive/$Ref.zip" -OutFile $archive
+        Expand-Archive -LiteralPath $archive -DestinationPath $source
+        $manifests = @(Get-ChildItem -LiteralPath $source -Directory | ForEach-Object {
+            Get-Item -LiteralPath (Join-Path $_.FullName 'Cargo.toml') -ErrorAction SilentlyContinue
+        })
+        if ($manifests.Count -ne 1) {
+            throw 'The GitHub archive did not contain a single Rust project.'
+        }
 
-    & cargo build --locked --release --manifest-path $manifests[0].FullName --target-dir $target
+        $manifest = $manifests[0].FullName
+    }
+    & cargo build --locked --release --manifest-path $manifest --target-dir $target
     if ($LASTEXITCODE -ne 0) {
         throw "Cargo build failed with exit code $LASTEXITCODE."
     }
@@ -47,7 +53,19 @@ try {
     New-Item -ItemType Directory -Force -Path $destination | Out-Null
     $destination = (Resolve-Path -LiteralPath $destination).Path
     $executable = Join-Path $destination 'crt.sh.exe'
-    Copy-Item -LiteralPath (Join-Path $target 'release\crt-sh-rust.exe') -Destination $executable -Force
+    $staged = Join-Path $destination (".crt-sh-" + [guid]::NewGuid())
+    try {
+        Copy-Item -LiteralPath (Join-Path $target 'release\crt-sh-rust.exe') -Destination $staged
+        if ([System.IO.File]::Exists($executable)) {
+            [System.IO.File]::Replace($staged, $executable, [NullString]::Value)
+        } else {
+            [System.IO.File]::Move($staged, $executable)
+        }
+    } finally {
+        if ([System.IO.File]::Exists($staged)) {
+            [System.IO.File]::Delete($staged)
+        }
+    }
 
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
     $updatedPath = Add-InstallPath $userPath $destination
