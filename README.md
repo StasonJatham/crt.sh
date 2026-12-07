@@ -30,17 +30,13 @@ installer to update an existing installation.
 **macOS and Linux**
 
 ```sh
-installer=$(curl -fsSL https://raw.githubusercontent.com/StasonJatham/crt.sh/main/scripts/install.sh) &&
-  sh -c "$installer" &&
-  crt_bin=$(cd "${CRT_SH_INSTALL_DIR:-$HOME/.local/bin}" && pwd -P) &&
-  case ":${PATH:-}:" in
-    *":$crt_bin:"*) ;;
-    *) export PATH="$crt_bin${PATH:+:$PATH}" ;;
-  esac
+installer=$(curl -fsSL https://raw.githubusercontent.com/StasonJatham/crt.sh/main/scripts/install.sh) && eval "$installer"
 ```
 
 Run `crt.sh -d example.com` in the same Bash or Zsh terminal. The
-installer also configures PATH for future terminals.
+installer also configures PATH for future terminals. Running it with
+`sh` configures future terminals, since a child process cannot update
+the current shell's PATH.
 
 **Windows PowerShell**
 
@@ -53,7 +49,7 @@ in a new Command Prompt. The installer configures the user PATH and
 PowerShell alias.
 
 Use `CRT_SH_INSTALL_DIR` to change the destination. To try the installer from
-a local checkout on macOS or Linux, run `CRT_SH_SOURCE_DIR="$PWD" sh scripts/install.sh`.
+a local checkout on macOS or Linux, set `export CRT_SH_SOURCE_DIR="$PWD"` and run `. ./scripts/install.sh`.
 
 ## Build and run
 

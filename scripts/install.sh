@@ -1,4 +1,5 @@
 #!/bin/sh
+if sh -s -- "$@" <<'CRT_SH_BUILD'
 set -eu
 
 append_once() {
@@ -80,3 +81,17 @@ install_crt_sh() {
 }
 
 install_crt_sh "$@"
+CRT_SH_BUILD
+then
+    if crt_sh_bin=$(cd "${CRT_SH_INSTALL_DIR:-$HOME/.local/bin}" && pwd -P); then
+        case ":${PATH:-}:" in
+            *":$crt_sh_bin:"*) ;;
+            *) export PATH="$crt_sh_bin${PATH:+:$PATH}" ;;
+        esac
+        unset crt_sh_bin
+    else
+        false
+    fi
+else
+    (exit "$?")
+fi
